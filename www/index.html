@@ -1,0 +1,249 @@
+<title>Dikmen Vardiya Raporu</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="Dikmen bölgesi park güvenlik personeli için vardiya yoklama ve rapor aracı. Personele tıklayıp göreve gelmeme, geç gelme, izin, saatlik izin, park terk, dış görev gibi durumları girersiniz; günlük vardiya raporu otomatik dolar ve Excel olarak indirilir. Vardiya 1-4 ve sabit çalışma düzenleri, park, etap, ekip şefi, ÖGS ve ÖGG kıdemleri desteklenir. Nöbet çizelgesi, puantaj ve devamsızlık takibine benzer.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+[hidden]{display:none!important}
+/* Düzen: üstte yapışkan başlık (tarih, vardiya, sekmeler); altta park kartları; kişiye tıklayınca sağda çekmece. */
+:root{
+  --bg:#eef2f3; --surface:#ffffff; --surface2:#f6f8f9; --ink:#14212a; --muted:#59676f; --line:#d5dde1;
+  --accent:#0a6a62; --accent-ink:#ffffff; --accent-soft:#dcf0ed;
+  --ok:#1d7a4a; --ok-soft:#dff1e7; --warn:#a85f00; --warn-soft:#fbebd0; --crit:#b3261e; --crit-soft:#fbe0dd; --info:#2457a6; --info-soft:#e0e9f7;
+  --shadow:0 1px 2px rgba(20,33,42,.08),0 6px 20px rgba(20,33,42,.08);
+  --f-head:'Barlow Semi Condensed','Arial Narrow',system-ui,sans-serif; --f-body:'Inter',system-ui,'Segoe UI',sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f171c; --surface:#18242b; --surface2:#1e2d35; --ink:#e7eef1; --muted:#9fb0b8; --line:#2d3e47;
+  --accent:#3cc2b5; --accent-ink:#06211e; --accent-soft:#143a37;
+  --ok:#5fd394; --ok-soft:#163a28; --warn:#f0b35a; --warn-soft:#3f2e10; --crit:#ff8d84; --crit-soft:#46201d; --info:#8db4f2; --info-soft:#1c2f4d;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 6px 20px rgba(0,0,0,.35); color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f171c; --surface:#18242b; --surface2:#1e2d35; --ink:#e7eef1; --muted:#9fb0b8; --line:#2d3e47;
+  --accent:#3cc2b5; --accent-ink:#06211e; --accent-soft:#143a37;
+  --ok:#5fd394; --ok-soft:#163a28; --warn:#f0b35a; --warn-soft:#3f2e10; --crit:#ff8d84; --crit-soft:#46201d; --info:#8db4f2; --info-soft:#1c2f4d;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 6px 20px rgba(0,0,0,.35); color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 var(--f-body);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 40px}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:30;background:var(--surface)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1,h2,h3{font-family:var(--f-head);margin:0;letter-spacing:.01em}
+.wrap{max-width:1280px;margin:0 auto}
+header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--surface);margin:0 calc(-1*max(16px,env(safe-area-inset-left,0px)));padding:10px max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px));border-bottom:1px solid var(--line)}
+.bar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between;max-width:1280px;margin:0 auto}
+.brand h1{font-size:22px;font-weight:700;line-height:1.1}
+.brand small{color:var(--muted);font-size:12px}
+.sess{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+.sess select{max-width:230px}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;max-width:1280px;margin:10px auto 0}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface2)}
+.seg button{border:0;background:transparent;padding:7px 12px;font-weight:500;border-right:1px solid var(--line);line-height:1.2;text-align:left;min-width:0}
+.seg button:last-child{border-right:0}
+.seg button small{display:block;font-size:11px;color:var(--muted);font-weight:400}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.seg button[aria-pressed="true"] small{color:inherit;opacity:.85}
+.datebox{display:flex;align-items:center;gap:6px}
+.datebox .dow{font-weight:600;min-width:74px}
+input[type=date],input[type=time],input[type=text],select,textarea{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:7px 9px;min-width:0}
+textarea{width:100%}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:7px;padding:7px 12px;font-weight:500}
+.btn:hover{background:var(--surface2)}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.pri:hover{filter:brightness(1.08)}
+.btn.dng{color:var(--crit);border-color:var(--crit)}
+.btn.sm{padding:3px 8px;font-size:12px}
+.tabs{display:flex;gap:2px;max-width:1280px;margin:8px auto 0;overflow-x:auto}
+.tabs button{border:0;background:transparent;padding:9px 14px;font-weight:600;color:var(--muted);border-bottom:3px solid transparent;white-space:nowrap}
+.tabs button[aria-selected="true"]{color:var(--accent);border-color:var(--accent)}
+main{max-width:1280px;margin:18px auto 0;transition:margin .15s}
+@media (min-width:1000px){main.drawer-open{margin-right:calc((100% - 1280px)/2 + 0px);padding-right:420px}}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:16px}
+.sum div{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.sum b{display:block;font:700 26px/1.1 var(--f-head);font-variant-numeric:tabular-nums}
+.sum span{color:var(--muted);font-size:12px}
+.sum .c-crit b{color:var(--crit)} .sum .c-ok b{color:var(--ok)} .sum .c-info b{color:var(--info)}
+.gtitle{font-size:18px;margin:20px 0 8px;display:flex;gap:10px;align-items:baseline}
+.gtitle small{color:var(--muted);font:400 12px var(--f-body)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;min-width:0;overflow:hidden}
+.card header{padding:10px 12px;border-bottom:1px solid var(--line);background:var(--surface2)}
+.card header h3{font-size:16px;font-weight:600}
+.chief{font-size:12px;color:var(--muted);margin-top:2px}
+.chief.none{color:var(--warn)}
+.prow{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:transparent;padding:9px 12px;min-width:0}
+.prow:last-child{border-bottom:0}
+.prow:hover{background:var(--surface2)}
+.prow[aria-current="true"]{background:var(--accent-soft)}
+.prow.ro{opacity:.8}
+.pname{font-weight:500;flex:1 1 130px;min-width:0;overflow-wrap:anywhere}
+.pname.off{text-decoration:line-through;color:var(--muted)}
+.rk{font:600 10.5px var(--f-head);letter-spacing:.06em;text-transform:uppercase;padding:2px 6px;border-radius:4px;background:var(--surface2);border:1px solid var(--line);color:var(--muted)}
+.rk.EKIP{background:var(--accent-soft);color:var(--accent);border-color:transparent}
+.rk.OGS{background:var(--info-soft);color:var(--info);border-color:transparent}
+.chips{display:flex;flex-wrap:wrap;gap:4px}
+.chip{font-size:11.5px;font-weight:600;padding:2px 7px;border-radius:999px;white-space:nowrap}
+.chip.crit{background:var(--crit-soft);color:var(--crit)} .chip.leave{background:var(--info-soft);color:var(--info)} .chip.part{background:var(--warn-soft);color:var(--warn)} .chip.dis{background:var(--accent-soft);color:var(--accent)} .chip.ok{background:var(--ok-soft);color:var(--ok)}
+.empty{padding:28px;text-align:center;color:var(--muted);background:var(--surface);border:1px dashed var(--line);border-radius:10px}
+aside#drawer{position:fixed;z-index:25;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);overflow:auto;display:none}
+aside#drawer.open{display:block}
+@media (min-width:1000px){aside#drawer{top:calc(env(safe-area-inset-top,0px) + 118px);right:max(16px,calc((100% - 1280px)/2));width:400px;max-height:calc(100% - env(safe-area-inset-top,0px) - 134px);border-radius:12px}}
+@media (max-width:999px){aside#drawer{left:0;right:0;bottom:0;max-height:82vh;border-radius:14px 14px 0 0;padding-bottom:env(safe-area-inset-bottom,0px)}}
+.dh{display:flex;justify-content:space-between;gap:10px;padding:14px 16px 10px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--surface)}
+.dh h2{font-size:20px;line-height:1.15}
+.dh p{margin:2px 0 0;color:var(--muted);font-size:12px}
+.db{padding:12px 16px 16px;display:grid;gap:12px}
+.lbl{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:5px}
+.types{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
+.types button{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:8px 9px;text-align:left;font-weight:500;line-height:1.2}
+.types button small{display:block;color:var(--muted);font-weight:400;font-size:11px}
+.types button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent)}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.fields label{display:grid;gap:3px;font-size:12px;color:var(--muted)}
+.fields .full{grid-column:1/-1}
+.fields input,.fields select{width:100%;color:var(--ink)}
+.rec{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface2)}
+.rec small{display:block;color:var(--muted)}
+.note{font-size:12px;color:var(--muted)}
+.warnbox{background:var(--warn-soft);color:var(--warn);padding:8px 10px;border-radius:8px;font-size:12.5px}
+.tblwrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+table.list{border-collapse:collapse;width:100%;min-width:640px}
+table.list th,table.list td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+table.list th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--surface2)}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:14px}
+.panel h3{font-size:17px;margin-bottom:10px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.gap10{gap:10px}
+.rep{overflow-x:auto;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px}
+table.rp{border-collapse:collapse;min-width:1100px;width:100%;color:#111;background:#fff;font-size:12.5px}
+table.rp td,table.rp th{border:1px solid #222;padding:5px 7px;text-align:center;vertical-align:middle;font-weight:600}
+table.rp th{background:#dde6ea}
+table.rp .title{font:700 20px var(--f-head);padding:12px;border:1px solid #222;background:#fff}
+table.rp .blank{border:0;background:#fff}
+table.rp .big{font-size:15px;font-weight:700}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;z-index:50;box-shadow:var(--shadow);max-width:90vw}
+.legend{font-size:12px;color:var(--muted);margin-top:8px}
+@media (max-width:520px){.types{grid-template-columns:1fr 1fr}.seg button{padding:6px 8px;font-size:13px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.prw{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--line);padding-right:8px}
+.prw:last-child{border-bottom:0}
+.prw .prow{border-bottom:0;flex:1}
+.pname.dim{color:var(--muted)}
+.ghead{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;padding:7px 12px;background:var(--surface2);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.ghead b{font:600 13px var(--f-head);letter-spacing:.05em;text-transform:uppercase}
+.card header+.gsec .ghead{border-top:0}
+.qadd{display:flex;gap:6px;padding:8px 12px;flex-wrap:wrap}
+.qadd input{flex:1 1 130px;min-width:0}
+.grid{grid-template-columns:repeat(auto-fill,minmax(330px,1fr))}
+@media (max-width:420px){.grid{grid-template-columns:minmax(0,1fr)}}
+.amirbar{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;background:var(--accent);color:var(--accent-ink);border-radius:10px;padding:10px 16px;margin-bottom:12px;max-width:760px}
+.amirbar span{font-size:12px;letter-spacing:.06em;text-transform:uppercase;opacity:.9}
+.amirbar b{font:700 20px var(--f-head)}
+.stat{max-width:760px;margin:0 0 10px;color:var(--muted)}
+.stat b{color:var(--ink)}
+.stack{display:grid;gap:12px;max-width:760px}
+.seg button small+small{margin-top:1px}
+.panel{max-width:100%}
+details>summary{cursor:pointer}
+.tblwrap input[type=text],.tblwrap select{width:100%;min-width:120px}
+.seg{flex-wrap:wrap}
+.chip{white-space:normal}
+details.panel>summary,details.pk>summary{cursor:pointer}
+details.panel>summary{font:600 17px var(--f-head)}
+details.pk{border:1px solid var(--line);border-radius:8px;margin:8px 0;background:var(--surface)}
+details.pk>summary{padding:10px 12px}
+details.pk .prs{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px 12px;border-top:1px solid var(--line)}
+details.pk .prs select{width:100%;min-width:0}
+details.pk .tblwrap{border:0;border-top:1px solid var(--line);border-radius:0}.chips{min-width:0}
+.chip.tag{background:var(--surface2);color:var(--muted);border:1px solid var(--line)}
+.datebox{flex-wrap:wrap}
+</style>
+<div class="wrap" id="app"></div>
+<aside id="drawer" aria-label="Personel işlemleri"></aside>
+<div id="toast" class="toast" hidden></div>
+<script>
+'use strict';
+/* ---------- sabitler ---------- */
+const KEY='dikmen-vardiya-v1';
+const RANKS={AMIR:{l:'Amir',o:1},EKIP:{l:'Ekip Şefi',o:2},OGS:{l:'ÖGS',o:3},OGG:{l:'ÖGG',o:4}};
+const GROUPS={'1':'1. Vardiya','2':'2. Vardiya','3':'3. Vardiya','4':'4. Vardiya','S':'Sabit'};
+const GKEYS=Object.keys(GROUPS);
+const isSabit=g=>g==='S';
+const TYPES={
+ gelmeme:{l:'Göreve gelmeme',R:'GÖREVE GELMEME',code:'G',kind:'abs',tone:'crit',col:2},
+ gec:{l:'Geç gelme',R:'GEÇ GELME',kind:'part',tone:'part',col:2,t1:'Geldiği saat'},
+ mazeret:{l:'Mazeret izinli',R:'MAZERET İZİNLİ',code:'M.İ',kind:'abs',tone:'leave',col:2,range:1},
+ cenaze:{l:'Cenaze izni',R:'CENAZE İZNİ',code:'CE.İZ',kind:'abs',tone:'leave',col:2,range:1},
+ rapor:{l:'Raporlu',R:'RAPORLU',code:'R',kind:'abs',tone:'leave',col:2,range:1},
+ dogum:{l:'Doğum izni',R:'DOĞUM İZNİ',code:'DO.İZ',kind:'abs',tone:'leave',col:2,range:1},
+ ucretsiz:{l:'Ücretsiz izin',R:'ÜCRETSİZ İZİN',code:'ÜC.İZ',kind:'abs',tone:'leave',col:2,range:1},
+ dugun:{l:'Düğün izni',R:'DÜĞÜN İZNİ',code:'DÜ.İZ',kind:'abs',tone:'leave',col:2,range:1},
+ parkterk:{l:'Park terk',R:'PARK TERK',kind:'part',tone:'part',col:3,t1:'Çıkış saati',t2:'Giriş saati'},
+ senelik:{l:'Senelik izin',R:'SENELİK İZİN',kind:'abs',tone:'leave',col:6,range:1},
+ haftalik:{l:'Haftalık izin',R:'HAFTALIK İZİN',kind:'abs',tone:'leave',col:6,range:1},
+ egitim:{l:'Yenileme eğitimi',R:'YENİLEME EĞİTİMİ',kind:'abs',tone:'leave',col:7,range:1},
+ saatlik:{l:'Saatlik izin',R:'SAATLİK İZİN',kind:'part',tone:'part',col:8,t1:'Başlangıç',t2:'Bitiş'},
+ idari:{l:'İdari izin',R:'İDARİ İZİN',kind:'abs',tone:'leave',col:11,range:1},
+ dis:{l:'Dış görev / geçici görev',R:'DIŞ GÖREV',kind:'dis',tone:'dis',range:1,park2:1}
+};
+const PICK=['gelmeme','gec','mazeret','saatlik','parkterk','senelik','haftalik','egitim','idari','dis','rapor','cenaze','dogum','ucretsiz','dugun'];
+const REPORT_ORDER=['gelmeme','gec','mazeret','cenaze','rapor','dogum','ucretsiz','dugun','parkterk','senelik','haftalik','egitim','saatlik','idari'];
+const DAYSEL=[1,2,3,4,5,6,0];
+const DAYS=['Pazar','Pazartesi','Salı','Çarşamba','Perşembe','Cuma','Cumartesi'];
+
+/* ---------- yardımcılar ---------- */
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dayNum=d=>{const [y,m,x]=d.split('-').map(Number);return Math.floor(Date.UTC(y,m-1,x)/864e5)};
+const addDays=(d,n)=>new Date((dayNum(d)+n)*864e5).toISOString().slice(0,10);
+const fmtDate=d=>d.split('-').reverse().join('/');
+const mod=(a,n)=>((a%n)+n)%n;
+const dow=d=>new Date(dayNum(d)*864e5).getUTCDay();
+const tm=t=>(t||'').replace(':','.');
+const up=s=>String(s||'').toLocaleUpperCase('tr-TR');
+const uid=()=>Math.random().toString(36).slice(2,9);
+const byId=(a,id)=>a.find(x=>x.id===id);
+const trSort=(a,b)=>String(a).localeCompare(String(b),'tr');
+const todayStr=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+
+/* ---------- veri ---------- */
+function seed(){
+ const P=(g,e,r)=>({id:'k'+uid(),group:g,etap:e||'',report:r||''});
+ const parks=[
+  P('Dikmen Vadisi','1. Etap','DİKMEN VADİSİ 1.2 ETAPLAR'),P('Dikmen Vadisi','2. Etap','DİKMEN VADİSİ 1.2 ETAPLAR'),P('Dikmen Vadisi','3. Etap','DİKMEN VADİSİ 3. ETAP'),
+  P('Öveçler Vadisi Parkı','','ÖVEÇLER VADİSİ PARKI'),P('Seğmenler Parkı','','SEĞMENLER PARKI'),
+  P('Bilgi İşlem Daire Başkanlığı Hizmet Binası','','BİLGİ İŞLEM DAİRE BAŞKANLIĞI HİZMET BİNASI'),
+  P('Dikmen Techbridge ve Teknoloji Kültür Köprüsü','','DİKMEN TECHBRİDGE VE TEKNOLOJİ KÜLTÜR KÖPRÜSÜ')];
+ const pk=i=>parks[i].id;
+ const mk=(name,park,rank)=>({id:'p'+uid(),name,rank:rank||'OGG',group:'S',sabitTip:'iki',offDays:[6,0],park,extra:[],anchor:'2026-12-08'});
+ const persons=[mk('Mustafa Doğan',null,'AMIR'),
+  mk('Ali Üner',pk(0)),mk('Olcay Çukurluöz',pk(0)),mk('Volkan Ulaş',pk(0)),
+  mk('Emrah Yüksel',pk(3)),mk('Tevfik Ekim',pk(3)),mk('Fulden Güney',pk(3)),
+  mk('Muzaffer Akça',pk(4)),mk('Yaşar Özdemir',pk(5)),mk('Selin Bircan Ergezer',pk(6))];
+ const n=x=>persons.find(p=>p.name===x).id, D='2026-12-08';
+ const R=(who,type,o)=>Object.assign({id:'r'+uid(),pid:n(who),from:D,to:D,type,t1:'',t2:'',park2:'',note:'',by:'Örnek veri',at:0},o||{});
+ const records=[R('Ali Üner','senelik'),R('Olcay Çukurluöz','senelik'),R('Emrah Yüksel','senelik'),R('Tevfik Ekim','senelik'),R('Yaşar Özdemir','senelik'),
+  R('Selin Bircan Ergezer','saatlik',{t1:'15:20',t2:'16:20'}),R('Fulden Güney','mazeret'),R('Muzaffer Akça','gelmeme'),R('Volkan Ulaş','dis',{park2:pk(5)})];
+ return {persons,parks,records,settings:{title:'DİKMEN BÖLGESİ',reportChiefs:false,shifts:defaultShifts('Mustafa Doğan')}};
+}
+function defaultShifts(sabitAmir){return {'1':{amirName:''},'2':{amirName:''},'3':{amirName:''},'4':{amirName:''},'S':{amirName:sabitAmir||''}}}
+function migrate(o){
+ const st=o.settings,sh=st.shifts=st.shifts||{};
+ const old=id=>(o.persons.find(p=>p.id===id)||{}).name;
+ const am=(sh.S&&sh.S.amirName)||(sh.S2&&sh.S2.amirName)||(sh.S5&&sh.S5.amirName)||(sh.S&&old(sh.S.amir))||'';
+ const ancG=(sh.S2&&sh.S2.anchor)||'';
+ o.persons.forEach(p=>{
+  if(p.group==='S5'||(p.group==='S'&&!p.sabitTip&&p.pattern!=='22')){p.group='S';p.sabitTip='haftalik';p.offDays=p.offDays||[6,0]}
+  else if(p.group==='S2'||(p.group==='S'&&!p.sabitTip)){p.group='S';p.sabitTip='iki';p.anchor=p.anchor||ancG}
+  if(p.group==='S'&&p.sabitTip==='iki'&&!p.anchor)p.anchor=ancG||'2026-12-08';
+ });
+ for(const g of ['1','2','3','4']){const x=sh[g]=sh[g]||{};if(x.amirName===undefined)x.amirName=old(x.amir)||''}
+ sh.S={amirName:am};delete sh.S5;delete sh.S2;delete st.s22;
+ return o;
+}
+let S=load();
+S.ui=Object.assign({date:'2026-12-08',shift:'1',dn:'gunduz',gf:'',edit:false,tab:'yoklama',session:'',sel:null,draft:null,pedit:null,kedit:null,q:'',pf:{g:'',park:'',rank:''},msg:'',ayg:'S'},S.ui||{});
+if(!GROUPS[S.ui.shift]||S.ui.shift==='S')S.ui.shift='1';if(S.ui.gf&&!GROUPS[S.ui.gf])S.ui.gf='';if(!GROUPS[S.ui.ayg])S.ui.ayg='S';
+if(!['yoklama','rapor','ayarlar'].includes(S.ui.tab))S.ui.tab='yoklama';
+S.ui.sel=null;S.ui.draft=null;S.ui.pedit=null;S.ui.kedit=null;
+function load(){try{const j=localStorage.getItem(KEY);if(j){const o=JSON.parse(j);if(o&&o.persons&&o.parks)return migrate(o)}}catch(e){}return seed()}
+function save(){try{const {ui,...rest}=S;localStorage.setItem(KEY,JSON.stringify(Object.assign(rest,{ui:{date:ui.date,shift:ui.shift,dn:ui.dn,gf:ui.gf,edit:ui.edit,tab:ui.tab,session:ui.sess
