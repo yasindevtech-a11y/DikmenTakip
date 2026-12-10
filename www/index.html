@@ -1,9 +1,16 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<script>window.addEventListener("error",function(e){document.addEventListener("DOMContentLoaded",function(){});var d=document.createElement("pre");d.style.cssText="color:#f66;background:#000;padding:12px;white-space:pre-wrap;font-size:12px;position:fixed;z-index:99;top:0;left:0;right:0";d.textContent="HATA: "+e.message+" ("+e.lineno+")";(document.body||document.documentElement).appendChild(d)})</script>
 <title>Dikmen Vardiya Raporu</title>
-<meta name="claude:viewport-fit-sides" content="cover">
 <meta name="claude:search" content="Dikmen bölgesi park güvenlik personeli için vardiya yoklama ve rapor aracı. Personele tıklayıp göreve gelmeme, geç gelme, izin, saatlik izin, park terk, dış görev gibi durumları girersiniz; günlük vardiya raporu otomatik dolar ve Excel olarak indirilir. Vardiya 1-4 ve sabit çalışma düzenleri, park, etap, ekip şefi, ÖGS ve ÖGG kıdemleri desteklenir. Nöbet çizelgesi, puantaj ve devamsızlık takibine benzer.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
 <style>
 [hidden]{display:none!important}
+html,body{margin:0;min-height:100%}
+
 /* Düzen: üstte yapışkan başlık (tarih, vardiya, sekmeler); altta park kartları; kişiye tıklayınca sağda çekmece. */
 :root{
   --bg:#eef2f3; --surface:#ffffff; --surface2:#f6f8f9; --ink:#14212a; --muted:#59676f; --line:#d5dde1;
@@ -158,6 +165,8 @@ details.pk .tblwrap{border:0;border-top:1px solid var(--line);border-radius:0}.c
 .chip.tag{background:var(--surface2);color:var(--muted);border:1px solid var(--line)}
 .datebox{flex-wrap:wrap}
 </style>
+</head>
+<body>
 <div class="wrap" id="app"></div>
 <aside id="drawer" aria-label="Personel işlemleri"></aside>
 <div id="toast" class="toast" hidden></div>
@@ -246,4 +255,375 @@ if(!GROUPS[S.ui.shift]||S.ui.shift==='S')S.ui.shift='1';if(S.ui.gf&&!GROUPS[S.ui
 if(!['yoklama','rapor','ayarlar'].includes(S.ui.tab))S.ui.tab='yoklama';
 S.ui.sel=null;S.ui.draft=null;S.ui.pedit=null;S.ui.kedit=null;
 function load(){try{const j=localStorage.getItem(KEY);if(j){const o=JSON.parse(j);if(o&&o.persons&&o.parks)return migrate(o)}}catch(e){}return seed()}
-function save(){try{const {ui,...rest}=S;localStorage.setItem(KEY,JSON.stringify(Object.assign(rest,{ui:{date:ui.date,shift:ui.shift,dn:ui.dn,gf:ui.gf,edit:ui.edit,tab:ui.tab,session:ui.sess
+function save(){try{const {ui,...rest}=S;localStorage.setItem(KEY,JSON.stringify(Object.assign(rest,{ui:{date:ui.date,shift:ui.shift,dn:ui.dn,gf:ui.gf,edit:ui.edit,tab:ui.tab,session:ui.session}})))}catch(e){}}
+
+/* ---------- iş mantığı ---------- */
+const parkName=id=>{const k=byId(S.parks,id);return k?k.group+(k.etap?' · '+k.etap:''):'—'};
+const parkLabel=id=>{const k=byId(S.parks,id);return k?up(k.report||(k.group+(k.etap?' '+k.etap:''))):'—'};
+/* Vardiya 1-4: 2 gün çalış 2 gün izin, gündüz (08-20) ya da gece (20-08). Sabit 5 gün: Pzt-Cum 08-18. Sabit 2/2: 08-20. Hepsi birbirinden bağımsız. */
+function works(p,date){
+ if(p.group!=='S')return true;
+ if(p.sabitTip==='iki'){if(!p.anchor)return true;return mod(dayNum(date)-dayNum(p.anchor),4)<2}
+ return !(p.offDays||[6,0]).includes(dow(date));
+}
+/* Sabit personel ayrı bir ekran değil: gündüz seçiliyken, çalıştığı günlerde 1-4. vardiyaların hepsine otomatik eklenir. */
+const sabitIn=(date,g)=>g!=='S'&&S.ui.dn!=='gece'?S.persons.filter(p=>p.group==='S'&&p.rank!=='AMIR'&&works(p,date)):[];
+const planned=(date,g)=>S.persons.filter(p=>p.group===g&&p.rank!=='AMIR'&&works(p,date)).concat(sabitIn(date,g));
+const recsFor=(pid,date)=>S.records.filter(r=>r.pid===pid&&r.from<=date&&(r.to||r.from)>=date);
+const rank=p=>RANKS[p.rank].o;
+const sortP=(a,b)=>rank(a)-rank(b)||trSort(a.name,b.name);
+function chiefsOf(parkId,date,g){return S.persons.filter(p=>p.rank==='EKIP'&&p.group===g&&works(p,date)&&(p.park===parkId||(p.extra||[]).includes(parkId)))}
+function amirsOf(date,g){const n=(S.settings.shifts[g].amirName||'').trim();return n?[{name:n}]:[]}
+const amirGroups=s=>GKEYS.filter(g=>(S.settings.shifts[g].amirName||'').trim()===s.name);
+const tur=g=>S.ui.dn==='gece'?'Gece':'Gündüz';
+const SAB={haftalik:'08:00/18:00',iki:'08:00/20:00'};
+const hoursOf=g=>g==='S'?SAB.haftalik:(S.ui.dn==='gece'?'20:00/08:00':'08:00/20:00');
+const reportHours=(date,g)=>{if(g!=='S')return hoursOf(g);const set=[];for(const p of planned(date,g)){const k=SAB[p.sabitTip||'haftalik'];if(!set.includes(k))set.push(k)}return set.length?set.join(' ve '):SAB.haftalik};
+function sessionPerson(){return S.ui.session?byId(S.persons,S.ui.session):null}
+function canEdit(p){const s=sessionPerson();if(!s)return true;if(s.rank==='AMIR')return amirGroups(s).includes(p.group);if(s.rank==='EKIP')return p.group===s.group&&[s.park,...(s.extra||[])].includes(p.park);return false}
+function canManage(){const s=sessionPerson();return !s||s.rank==='AMIR'}
+function stats(date,gs){
+ let planned_=0,abs=0,dis=0,part=0;
+ for(const g of gs)for(const p of planned(date,g)){planned_++;
+  const rs=recsFor(p.id,date).map(r=>TYPES[r.type]);
+  if(rs.some(t=>t.kind==='dis'))dis++;else if(rs.some(t=>t.kind==='abs'))abs++;else if(rs.some(t=>t.kind==='part'))part++}
+ return {planned:planned_,abs,dis,part,present:planned_-abs-dis};
+}
+function recText(r,short){
+ const t=TYPES[r.type];let s=t.l;
+ if(r.type==='dis')s+=' → '+parkName(r.park2);
+ else if(t.t2&&(r.t1||r.t2))s+=' '+tm(r.t1)+'–'+tm(r.t2);
+ else if(t.t1&&r.t1)s+=' '+tm(r.t1);
+ if(!short&&r.to&&r.to!==r.from)s+=' ('+fmtDate(r.from)+' – '+fmtDate(r.to)+')';
+ return s;
+}
+
+/* ---------- rapor ızgarası (ekran ve Excel aynı veriyi kullanır; ölçüler orijinal rapordan) ---------- */
+function buildReport(date,g){
+ const label=isSabit(g)?'VARDİYA RAPORU':g+'. VARDİYA RAPORU';
+ const C=(t,span=1,st='n')=>({t,span,st}),blank=n=>C('',n,'blank');
+ const title=`${S.settings.title} ${fmtDate(date)} - ${reportHours(date,g)} ${label}`;
+ const rows=[{h:73.5,c:[C(title,12,'title')]}];
+ rows.push({h:89.25,c:[C('PARK ADI',1,'h'),C('GÖREVE GELMEME / GEÇ GELME\n( G-M.İ-CE.İZ-R-DO.İZ-ÜC.İZ-DÜ.İZ )',2,'h'),C('PARK TERK ÇIKIŞ SAATİ / GİRİŞ SAATİ',3,'h'),C('SENELİK / HAFTALIK İZİN',1,'h'),C('YENİLEME EĞİTİMİ',1,'h'),C('SAATLİK İZİN BAŞLANGIÇ / BİTİŞ',3,'h'),C('İDARİ İZİN',1,'h')]});
+ const parkIdx=id=>S.parks.findIndex(k=>k.id===id);
+ const items=[],dis=[];
+ for(const p of planned(date,g))for(const r of recsFor(p.id,date)){(r.type==='dis'?dis:items).push({p,r})}
+ items.sort((a,b)=>parkIdx(a.p.park)-parkIdx(b.p.park)||REPORT_ORDER.indexOf(a.r.type)-REPORT_ORDER.indexOf(b.r.type)||trSort(a.p.name,b.p.name));
+ for(const {p,r} of items){
+  const t=TYPES[r.type],cells=Array(12).fill('');
+  cells[0]=parkLabel(p.park);
+  cells[1]=t.R+(r.type==='gec'&&r.t1?' ('+tm(r.t1)+')':'');
+  cells[t.col]=up(p.name);
+  if(r.type==='parkterk'){cells[4]=tm(r.t1);cells[5]=tm(r.t2)}
+  if(r.type==='saatlik'){cells[9]=tm(r.t1);cells[10]=tm(r.t2)}
+  rows.push({h:66,c:cells.map((v,i)=>C(v,1,(i===t.col&&v)?'nm':'n'))});
+ }
+ for(let i=items.length;i<10;i++)rows.push({h:66,pad:1,c:Array.from({length:12},()=>C('',1,'n'))});
+ rows.push({h:40,pad:1,c:[blank(12)]});
+ rows.push({h:81,c:[blank(3),C('PARKI',2,'h'),C('DIŞ GÖREV / GEÇİCİ GÖREV',3,'h'),C('GÖREVLENDİRİLDİĞİ PARK',2,'h'),blank(2)]});
+ for(const {p,r} of dis)rows.push({h:66,c:[blank(3),C(parkLabel(p.park),2),C(up(p.name),3,'nm'),C(parkLabel(r.park2),2),blank(2)]});
+ for(let i=dis.length;i<3;i++)rows.push({h:66,pad:1,c:[blank(3),C('',2),C('',3),C('',2),blank(2)]});
+ rows.push({h:54,pad:1,c:[blank(12)]});
+ const am=amirsOf(date,g).map(x=>up(x.name)).join(' / ')||'ATANMADI';
+ const sabAm=(S.settings.shifts.S.amirName||'').trim(),left=g!=='S'&&sabAm&&planned(date,g).some(p=>p.group==='S');
+ const lab=isSabit(g)?'DİKMEN BÖLGE SABİT AMİRİ':'DİKMEN BÖLGE VARDİYA AMİRİ';
+ rows.push({h:65.25,c:left?[C('DİKMEN BÖLGE SABİT AMİRİ',3,'h'),blank(5),C(lab,3,'h'),blank(1)]:[blank(8),C(lab,3,'h'),blank(1)]});
+ rows.push({h:53.25,c:left?[C(up(sabAm),3,'big'),blank(5),C(am,3,'big'),blank(1)]:[blank(8),C(am,3,'big'),blank(1)]});
+ return {title,rows};
+}
+function reportHTML(rep){
+ const cls={title:'title',h:'h',n:'n',nm:'n',blank:'blank',big:'big'};
+ return '<table class="rp"><colgroup>'+[17,10,12,12,6,6,13,12,14,5,5,10].map(w=>`<col style="width:${w}%">`).join('')+'</colgroup>'+
+  rep.rows.filter(r=>!r.pad).map(r=>'<tr>'+r.c.map(c=>{const tag=(c.st==='h'||c.st==='title')?'th':'td';
+   return `<${tag} colspan="${c.span}" class="${cls[c.st]}">${esc(c.t).replace(/\n/g,'<br>')}</${tag}>`}).join('')+'</tr>').join('')+'</table>';
+}
+
+/* ---------- XLSX (bağımlılıksız) ---------- */
+function crc32(u8){let crc=-1;for(let i=0;i<u8.length;i++){crc^=u8[i];for(let k=0;k<8;k++)crc=(crc>>>1)^(0xEDB88320&-(crc&1))}return(crc^-1)>>>0}
+function zipStore(files){
+ const enc=new TextEncoder(),parts=[],central=[];let off=0;
+ const le=(n,b)=>{const a=new Uint8Array(b);for(let i=0;i<b;i++)a[i]=(n>>>(8*i))&255;return a};
+ const cat=(...x)=>{const t=x.reduce((s,a)=>s+a.length,0),o=new Uint8Array(t);let p=0;for(const a of x){o.set(a,p);p+=a.length}return o};
+ const dosDate=((2026-1980)<<9)|(12<<5)|9;
+ for(const f of files){
+  const name=enc.encode(f.name),data=enc.encode(f.data),crc=crc32(data);
+  const lh=cat(le(0x04034b50,4),le(20,2),le(0x0800,2),le(0,2),le(0,2),le(dosDate,2),le(crc,4),le(data.length,4),le(data.length,4),le(name.length,2),le(0,2),name);
+  parts.push(lh,data);
+  central.push(cat(le(0x02014b50,4),le(20,2),le(20,2),le(0x0800,2),le(0,2),le(0,2),le(dosDate,2),le(crc,4),le(data.length,4),le(data.length,4),le(name.length,2),le(0,2),le(0,2),le(0,2),le(0,2),le(0,4),le(off,4),name));
+  off+=lh.length+data.length;
+ }
+ const cd=cat(...central);
+ return cat(...parts,cd,cat(le(0x06054b50,4),le(0,2),le(0,2),le(files.length,2),le(files.length,2),le(cd.length,4),le(off,4),le(0,2)));
+}
+function buildXlsx(rep){
+ const x=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ const sid={blank:0,n:1,nm:1,h:2,title:3,big:4};
+ const widths=[72.7,40.6,46.9,47,26.6,24.1,49.3,45.7,55.4,18.6,16.3,39.9];
+ const L=i=>String.fromCharCode(65+i);
+ let rowsXml='',merges=[];
+ rep.rows.forEach((r,ri)=>{
+  let col=0,cx='';
+  for(const c of r.c){
+   for(let k=0;k<c.span;k++){
+    const ref=L(col+k)+(ri+1);
+    cx+=(k===0&&c.t!=='')?`<c r="${ref}" s="${sid[c.st]}" t="inlineStr"><is><t xml:space="preserve">${x(c.t)}</t></is></c>`:`<c r="${ref}" s="${sid[c.st]}"/>`;
+   }
+   if(c.span>1)merges.push(`${L(col)}${ri+1}:${L(col+c.span-1)}${ri+1}`);
+   col+=c.span;
+  }
+  rowsXml+=`<row r="${ri+1}" ht="${r.h}" customHeight="1">${cx}</row>`;
+ });
+ const sheet=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews><cols>${widths.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${rowsXml}</sheetData><mergeCells count="${merges.length}">${merges.map(m=>`<mergeCell ref="${m}"/>`).join('')}</mergeCells><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="8" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+ const al='<alignment horizontal="center" vertical="center" wrapText="1"/>';
+ const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="5"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="22"/><name val="Calibri"/></font><font><b/><sz val="28"/><name val="Calibri"/></font><font><b/><sz val="52"/><name val="Calibri"/></font><font><b/><sz val="26"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDDE6EA"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color auto="1"/></left><right style="thin"><color auto="1"/></right><top style="thin"><color auto="1"/></top><bottom style="thin"><color auto="1"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1">${al}</xf><xf numFmtId="0" fontId="2" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1">${al}</xf><xf numFmtId="0" fontId="3" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1">${al}</xf><xf numFmtId="0" fontId="4" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1">${al}</xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+ const files=[
+  {name:'[Content_Types].xml',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'},
+  {name:'_rels/.rels',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'},
+  {name:'xl/workbook.xml',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sayfa1" sheetId="1" r:id="rId1"/></sheets></workbook>'},
+  {name:'xl/_rels/workbook.xml.rels',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'},
+  {name:'xl/styles.xml',data:styles},{name:'xl/worksheets/sheet1.xml',data:sheet}];
+ return zipStore(files);
+}
+async function saveFile(filename,data,mime){
+ try{
+  const C=window.Capacitor,P=C&&C.Plugins;
+  if(C&&C.isNativePlatform&&C.isNativePlatform()&&P&&P.Filesystem){
+   const bytes=typeof data==='string'?new TextEncoder().encode(data):new Uint8Array(data.buffer?data.buffer:data);
+   let bin='';for(let i=0;i<bytes.length;i+=8192)bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+8192));
+   const r=await P.Filesystem.writeFile({path:filename,data:btoa(bin),directory:'CACHE'});
+   if(P.Share)await P.Share.share({title:filename,url:r.uri,dialogTitle:'Kaydet / Gönder'});
+   return true;
+  }
+ }catch(e){if(e&&/cancel/i.test(String(e.message||e)))return false}
+ try{
+  const dl=window.claude&&window.claude.use?await window.claude.use('downloads'):null;
+  if(dl){await dl.save({filename,data:new Blob([data],{type:mime})});return true}
+ }catch(e){if(e&&e.code==='declined')return false}
+ try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:mime}));a.download=filename;document.body.appendChild(a);a.click();a.remove();return true}catch(e){}
+ toast('Bu görünümde dosya indirme kapalı. Dosyayı kendi bilgisayarınızda açın.');return false;
+}
+
+/* ---------- görünümler ---------- */
+function toast(m){const t=document.getElementById('toast');t.textContent=m;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,3200)}
+const opt=(v,l,sel)=>`<option value="${esc(v)}"${sel?' selected':''}>${esc(l)}</option>`;
+const amirOf=g=>(S.settings.shifts[g].amirName||'').trim();
+function parkOptions(sel,blank){return (blank?opt('',blank,!sel):'')+S.parks.map(k=>opt(k.id,parkName(k.id),k.id===sel)).join('')}
+
+function headerHTML(){
+ const u=S.ui,tabs=[['yoklama','Yoklama'],['rapor','Rapor'],['ayarlar','Ayarlar']];
+ return `<header class="top"><div class="bar"><div class="brand"><h1>Dikmen Bölgesi</h1></div></div>
+  ${u.tab!=='ayarlar'?`<div class="ctl"><div class="datebox"><button class="btn" data-act="dayPrev" aria-label="Önceki gün">‹</button>
+   <input type="date" id="datePick" value="${u.date}"><button class="btn" data-act="dayNext" aria-label="Sonraki gün">›</button>
+   <span class="dow">${DAYS[dow(u.date)]}</span><button class="btn" data-act="today">Bugün</button></div>
+   <div class="seg" role="group" aria-label="Vardiya">${GKEYS.filter(g=>g!=='S').map(g=>`<button data-act="shift" data-shift="${g}" aria-pressed="${u.shift===g}">${esc(GROUPS[g])}</button>`).join('')}</div>${u.tab==='yoklama'&&!isSabit(u.shift)?`<div class="seg" role="group" aria-label="Gündüz veya gece"><button data-act="dn" data-dn="gunduz" aria-pressed="${u.dn!=='gece'}">Gündüz</button><button data-act="dn" data-dn="gece" aria-pressed="${u.dn==='gece'}">Gece</button></div>`:''}</div>`:''}
+  <nav class="tabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" data-act="tab" data-tab="${k}" aria-selected="${u.tab===k}">${l}</button>`).join('')}</nav></header>`;
+}
+
+function rowHTML(p,date,guest){
+ const u=S.ui,rs=recsFor(p.id,date);
+ const away=!guest&&rs.some(r=>r.type==='dis'),ab=rs.some(r=>TYPES[r.type].kind==='abs');
+ const chips=[];
+ if(!guest&&p.group==='S')chips.push(`<span class="chip tag">${p.sabitTip==='iki'?'Sabit 2':'Sabit 1'}</span>`);
+ if(guest)chips.push(`<span class="chip dis">Geçici görevli · ${esc(parkName(p.park))}</span>`);
+ rs.filter(r=>!(guest&&r.type!=='dis')).forEach(r=>chips.push(`<span class="chip ${TYPES[r.type].tone}">${esc(recText(r,true))}</span>`));
+ if(!rs.length)chips.push('<span class="chip ok">Görevde</span>');
+ return `<button class="prow" data-act="selPerson" data-pid="${p.id}" aria-current="${u.sel===p.id}"><span class="rk ${p.rank}">${RANKS[p.rank].l}</span><span class="pname${((ab||away)&&!guest)?' off':''}">${esc(p.name)}</span><span class="chips">${chips.join('')}</span></button>`;
+}
+
+function yoklamaHTML(){
+ const u=S.ui,date=u.date,g=u.shift,list=planned(date,g),st=stats(date,[g]);
+ let h=`<div class="amirbar"><span>${esc(GROUPS[g])} · ${isSabit(g)?'':tur(g)+' '}${reportHours(date,g)} · amiri</span><b>${esc(amirOf(g)||'—')}</b></div>
+  <div class="panel" style="padding:10px 12px"><input type="text" id="gsearch" placeholder="Personel ara" style="width:100%" autocomplete="off"><div id="gres"></div></div>`;
+ if(!S.persons.some(p=>(p.group===g||p.group==='S')&&p.rank!=='AMIR'))return h+`<div class="empty">${esc(GROUPS[g])} için personel yok. Ayarlar'dan ekleyin.</div>`;
+ if(!list.length){
+  let nx='';for(let i=1;i<=14;i++){if(planned(addDays(date,i),g).length){nx=addDays(date,i);break}}
+  return h+`<div class="empty">${esc(GROUPS[g])} bu tarihte çalışmıyor.${nx?` Sonraki çalışma günü: <b>${fmtDate(nx)}</b> ${DAYS[dow(nx)]}.`:''}</div>`;
+ }
+ h+=`<p class="stat">Çalışacak <b>${st.planned}</b> · Görevde <b>${st.present}</b> · İzinli / gelmeyen <b>${st.abs}</b> · Dış görevde <b>${st.dis}</b></p><div class="stack">`;
+ for(const k of S.parks){
+  const people=list.filter(p=>p.park===k.id).sort(sortP);
+  const guests=list.filter(p=>p.park!==k.id&&recsFor(p.id,date).some(r=>r.type==='dis'&&r.park2===k.id));
+  if(!people.length&&!guests.length)continue;
+  h+=`<section class="card"><header><h3>${esc(parkName(k.id))}</h3></header>${people.map(p=>rowHTML(p,date,false)).join('')}${guests.map(p=>rowHTML(p,date,true)).join('')}</section>`;
+ }
+ return h+'</div>';
+}
+
+function drawerHTML(){
+ const u=S.ui,p=u.sel?byId(S.persons,u.sel):null;
+ if(!p)return '';
+ const d=u.draft,T=d.type?TYPES[d.type]:null,recs=recsFor(p.id,u.date);
+ let h=`<div class="dh"><div><h2>${esc(p.name)}</h2><p>${RANKS[p.rank].l} · ${esc(parkName(p.park))} · ${esc(GROUPS[p.group])}<br>${fmtDate(u.date)} ${DAYS[dow(u.date)]}</p></div><button class="btn sm" data-act="closeDrawer" aria-label="Kapat" style="align-self:start">Kapat</button></div><div class="db">${works(p,u.date)?'':'<div class="warnbox">Bu kişi seçili tarihte çalışmıyor (izin günü).</div>'}`;
+ h+=recs.length?`<div>${recs.map(r=>`<div class="rec"><div><b>${esc(recText(r))}</b>${r.note?`<small>${esc(r.note)}</small>`:''}</div><button class="btn sm dng" data-act="delRec" data-id="${r.id}">Sil</button></div>`).join('')}</div>`:'';
+ h+=`<div><div class="lbl">Durum</div><div class="types"><button data-act="setOk" aria-pressed="${!recs.length&&!d.type}">Görevde</button>${PICK.map(k=>`<button data-act="pickType" data-type="${k}" aria-pressed="${d.type===k}">${TYPES[k].l}</button>`).join('')}</div></div>`;
+ if(T){
+  h+='<div class="fields">';
+  if(T.t1)h+=`<label>${T.t1}<input type="time" id="d-t1" value="${esc(d.t1)}"></label>`;
+  if(T.t2)h+=`<label>${T.t2}<input type="time" id="d-t2" value="${esc(d.t2)}"></label>`;
+  if(T.range)h+=`<label class="full">Son gün (tek günse boş bırakın)<input type="date" id="d-to" min="${u.date}" value="${esc(d.to)}"></label>`;
+  if(T.park2)h+=`<label class="full">Görevlendirildiği park<select id="d-park2">${opt('','Park seçin',!d.park2)}${S.parks.filter(k=>k.id!==p.park).map(k=>opt(k.id,parkName(k.id),k.id===d.park2)).join('')}</select></label>`;
+  h+=`<label class="full">Not (isteğe bağlı)<input type="text" id="d-note" value="${esc(d.note)}"></label></div><button class="btn pri" data-act="saveRec">Kaydet</button>`;
+ }
+ return h+'</div>';
+}
+
+function raporHTML(){
+ return `<div class="row" style="margin-bottom:12px"><button class="btn pri" data-act="exportXlsx">Excel olarak indir</button></div><div class="rep">${reportHTML(buildReport(S.ui.date,S.ui.shift))}</div>`;
+}
+
+function searchResultsHTML(q){
+ q=q.trim().toLocaleLowerCase('tr');if(!q)return '';
+ const L=S.persons.filter(p=>p.rank!=='AMIR'&&p.name.toLocaleLowerCase('tr').includes(q)).sort((a,b)=>trSort(a.name,b.name)).slice(0,8);
+ if(!L.length)return '<p class="note" style="margin:8px 0 0">Eşleşen personel yok.</p>';
+ return '<div style="margin-top:8px;border:1px solid var(--line);border-radius:8px;overflow:hidden">'+L.map(p=>`<button class="prow" data-act="pickSearch" data-pid="${p.id}"><span class="rk ${p.rank}">${RANKS[p.rank].l}</span><span class="pname">${esc(p.name)}</span><span class="note">${esc(GROUPS[p.group])} · ${esc(parkName(p.park))}</span></button>`).join('')+'</div>';
+}
+
+function sabRow(p){
+ const tip=p.sabitTip||'haftalik',off=p.offDays||[6,0];
+ return `<div class="row" style="grid-column:1/-1;gap:10px;background:var(--surface2);padding:8px;border-radius:8px"><select data-pf="sabitTip" data-pid="${p.id}">${opt('haftalik','Sabit 1 · haftada 2 gün izin',tip==='haftalik')}${opt('iki','Sabit 2 · 2 çalış, 2 izin',tip==='iki')}</select>
+  ${tip==='haftalik'?`<label class="row note">İzin günleri <select data-pf="off0" data-pid="${p.id}">${DAYSEL.map(d=>opt(d,DAYS[d],d===off[0])).join('')}</select><select data-pf="off1" data-pid="${p.id}">${DAYSEL.map(d=>opt(d,DAYS[d],d===off[1])).join('')}</select></label>`:`<label class="row note">Başlangıç günü <input type="date" data-pf="anchor" data-pid="${p.id}" value="${esc(p.anchor||'')}"></label>`}</div>`;
+}
+const isOpen=k=>S.ui.open&&S.ui.open[k]?' open':'';
+function ayarlarHTML(){
+ const s=S.settings,sh=s.shifts,u=S.ui,fp=u.apf||'',v=u.ayv||'1';
+ const lists=S.parks.filter(k=>!fp||k.id===fp).map(k=>{
+  const L=S.persons.filter(p=>p.park===k.id&&p.rank!=='AMIR').sort(sortP);
+  return `<details class="pk" data-key="p-${k.id}"${(fp||(u.open&&u.open['p-'+k.id]))?' open':''}><summary><b>${esc(parkName(k.id))}</b> <span class="note">· ${L.length} personel</span></summary>
+  ${L.length?L.map(p=>`<div class="prs"><div class="row" style="flex-wrap:nowrap;grid-column:1/-1"><input type="text" data-pf="name" data-pid="${p.id}" value="${esc(p.name)}" style="flex:1;min-width:0"><button class="btn sm dng" data-act="ayRemove" data-pid="${p.id}">Çıkar</button></div><select data-pf="rank" data-pid="${p.id}" aria-label="Kıdem">${['EKIP','OGS','OGG'].map(r=>opt(r,RANKS[r].l,p.rank===r)).join('')}</select><select data-pf="group" data-pid="${p.id}" aria-label="Vardiya">${GKEYS.map(k2=>opt(k2,GROUPS[k2],p.group===k2)).join('')}</select>${p.group==='S'?sabRow(p):''}</div>`).join(''):'<p class="note" style="padding:0 12px 10px">Personel yok</p>'}</details>`}).join('');
+ return `<details class="panel" data-key="amir"${isOpen('amir')}><summary>Vardiya amirleri</summary>
+ <div class="fields" style="grid-template-columns:minmax(0,420px);margin:10px 0"><label>Rapor başlığı<input type="text" data-set="1" id="st-title" value="${esc(s.title)}"></label></div>
+ <div class="tblwrap"><table class="list" style="min-width:0"><thead><tr><th>Vardiya</th><th>Amir</th></tr></thead><tbody>
+ ${GKEYS.map(k=>`<tr><td><b>${GROUPS[k]}</b></td><td><input type="text" data-set="1" id="sh-m-${k}" value="${esc(sh[k].amirName||'')}" placeholder="Amir yok"></td></tr>`).join('')}
+ </tbody></table></div></details>
+
+ <details class="panel" data-key="parklar"${isOpen('parklar')}><summary>Parklar</summary><div class="tblwrap" style="margin-top:10px"><table class="list" style="min-width:640px"><thead><tr><th>Park adı</th><th>Etap</th><th>Raporda yazan ad</th><th></th></tr></thead><tbody>
+ ${S.parks.map(k=>{const n=S.persons.filter(p=>p.park===k.id).length;return `<tr><td><input type="text" data-kf="group" data-kid="${k.id}" value="${esc(k.group)}"></td><td><input type="text" data-kf="etap" data-kid="${k.id}" value="${esc(k.etap)}" style="width:100px"></td><td><input type="text" data-kf="report" data-kid="${k.id}" value="${esc(k.report)}" placeholder="${esc(up(k.group+(k.etap?' '+k.etap:'')))}"></td><td>${n?`<span class="note">${n} personel</span>`:`<button class="btn sm dng" data-act="parkDel" data-id="${k.id}">Sil</button>`}</td></tr>`}).join('')}
+ <tr><td><input type="text" id="kn-group" placeholder="Yeni park adı"></td><td><input type="text" id="kn-etap" placeholder="Etap" style="width:100px"></td><td><input type="text" id="kn-report" placeholder="Raporda yazan ad (isteğe bağlı)"></td><td><button class="btn sm pri" data-act="parkAdd">Ekle</button></td></tr>
+ </tbody></table></div></details>
+
+ <div class="panel"><h3>Personel ekle</h3>
+ <div class="fields" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+  <label>Ad soyad<input type="text" id="ay-name"></label>
+  <label>Kıdem<select id="ay-rank">${['EKIP','OGS','OGG'].map(r=>opt(r,RANKS[r].l,r==='OGG')).join('')}</select></label>
+  <label>Park<select id="ay-park">${parkOptions('','Park seçin')}</select></label>
+  <label>Vardiya<select id="ay-v">${GKEYS.map(k=>opt(k,GROUPS[k],k===v)).join('')}</select></label></div>
+ <div id="ay-sab" class="row" style="margin-top:8px;gap:10px"${v==='S'?'':' hidden'}><select id="ay-tip">${opt('haftalik','Sabit 1 · haftada 2 gün izin (Cmt-Paz)',true)}${opt('iki','Sabit 2 · 2 çalış, 2 izin',false)}</select><label class="row note">Başlangıç günü (Sabit 2) <input type="date" id="ay-anc" value="${u.date}"></label></div>
+ <div class="row" style="margin-top:10px"><button class="btn pri" data-act="ayAdd">Ekle</button></div></div>
+
+ <div class="panel"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h3 style="margin:0">Personel listesi</h3><select id="ay-fp" aria-label="Park filtresi">${opt('','Tüm parklar',!fp)}${S.parks.map(k=>opt(k.id,parkName(k.id),k.id===fp)).join('')}</select></div>${lists}</div>
+
+ <details class="panel" data-key="toplu"${isOpen('toplu')}><summary>Toplu ekle</summary><p class="note">Her satıra: <code>Ad Soyad; Park; Kıdem; Grup</code> (Kıdem: ekip, ögs, ögg. Grup: 1, 2, 3, 4, sabit1, sabit2)</p>
+  <textarea id="imp" rows="4"></textarea><div class="row" style="margin-top:8px"><button class="btn" data-act="importPeople">Listeyi ekle</button></div>${u.msg?`<p class="note" style="white-space:pre-line">${esc(u.msg)}</p>`:''}</details>
+
+ <details class="panel" data-key="yedek"${isOpen('yedek')}><summary>Yedek</summary><div class="row" style="margin:10px 0"><button class="btn" data-act="backupDl">Yedeği indir</button><button class="btn" data-act="backupShow">Metni göster</button><button class="btn" data-act="backupLoad">Metinden yükle</button><button class="btn dng" data-act="resetDemo">Örnek veriye sıfırla</button></div>
+ <textarea id="bk" rows="4" placeholder="Yedek metni"></textarea></details>`;
+}
+
+function render(){
+ const u=S.ui;
+ const body={yoklama:yoklamaHTML,rapor:raporHTML,ayarlar:ayarlarHTML}[u.tab]();
+ document.getElementById('app').innerHTML=headerHTML()+`<main class="${u.sel&&u.tab==='yoklama'?'drawer-open':''}">${body}</main>`;
+ const dr=document.getElementById('drawer');
+ if(u.sel&&u.tab==='yoklama'){dr.innerHTML=drawerHTML();dr.classList.add('open')}else{dr.innerHTML='';dr.classList.remove('open')}
+ save();
+}
+
+/* ---------- olaylar ---------- */
+const $v=id=>{const e=document.getElementById(id);return e?e.value:''};
+const $e=id=>document.getElementById(id);
+function readDraft(){const d=S.ui.draft;if(!d)return;for(const [k,id] of [['t1','d-t1'],['t2','d-t2'],['to','d-to'],['park2','d-park2'],['note','d-note']]){const e=$e(id);if(e)d[k]=e.value}}
+const newDraft=()=>({type:null,to:'',t1:'',t2:'',park2:'',note:''});
+function removePerson(id){S.persons=S.persons.filter(p=>p.id!==id);S.records=S.records.filter(r=>r.pid!==id);if(S.ui.sel===id)S.ui.sel=null}
+function applySettings(){
+ const sh=S.settings.shifts;
+ if($e('st-title'))S.settings.title=$v('st-title').trim()||'DİKMEN BÖLGESİ';
+ for(const g of GKEYS)if($e('sh-m-'+g))sh[g].amirName=$v('sh-m-'+g).trim();
+}
+const FILE={'1':'1_VARDIYA','2':'2_VARDIYA','3':'3_VARDIYA','4':'4_VARDIYA','S':'SABIT'};
+S.ui.session='';
+
+document.addEventListener('click',async ev=>{
+ const el=ev.target.closest('[data-act]');if(!el)return;
+ const a=el.dataset.act,u=S.ui;
+ switch(a){
+  case 'tab':u.tab=el.dataset.tab;u.sel=null;u.draft=null;render();break;
+  case 'shift':u.shift=el.dataset.shift;u.sel=null;render();break;
+  case 'dn':u.dn=el.dataset.dn;u.sel=null;render();break;
+  case 'dayPrev':u.date=addDays(u.date,-1);u.sel=null;render();break;
+  case 'dayNext':u.date=addDays(u.date,1);u.sel=null;render();break;
+  case 'today':u.date=todayStr();u.sel=null;render();break;
+  case 'selPerson':u.sel=el.dataset.pid;u.draft=newDraft();render();break;
+  case 'pickSearch':{const p=byId(S.persons,el.dataset.pid);if(p)u.shift=p.group;u.sel=el.dataset.pid;u.draft=newDraft();render();break}
+  case 'closeDrawer':u.sel=null;u.draft=null;render();break;
+  case 'pickType':readDraft();u.draft.type=el.dataset.type;render();break;
+  case 'setOk':{const ids=recsFor(u.sel,u.date).map(r=>r.id);S.records=S.records.filter(r=>!ids.includes(r.id));u.draft=newDraft();render();toast('Görevde olarak işaretlendi');break}
+  case 'saveRec':{
+   readDraft();const d=u.draft,T=TYPES[d.type],p=byId(S.persons,u.sel);if(!T||!p)break;
+   if(T.t1&&!d.t1)return toast(T.t1+' girin');
+   if(T.t2&&!d.t2)return toast(T.t2+' girin');
+   if(T.park2&&!d.park2)return toast('Görevlendirildiği parkı seçin');
+   if(d.to&&d.to<u.date)return toast('Son gün, seçili günden önce olamaz');
+   S.records.push({id:'r'+uid(),pid:p.id,from:u.date,to:T.range&&d.to?d.to:u.date,type:d.type,t1:d.t1,t2:d.t2,park2:d.park2,note:d.note,by:'',at:Date.now()});
+   u.draft=newDraft();render();toast('Kaydedildi');break}
+  case 'delRec':S.records=S.records.filter(r=>r.id!==el.dataset.id);render();break;
+  case 'exportXlsx':{
+   const ok=await saveFile(`DIKMEN_BOLGESI_VARDIYA_RAPORU_${u.date}_${FILE[u.shift]}${isSabit(u.shift)?'':'_'+(u.dn==='gece'?'GECE':'GUNDUZ')}.xlsx`,buildXlsx(buildReport(u.date,u.shift)),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+   if(ok)toast('Excel dosyası hazır');break}
+  case 'parkAdd':{
+   const group=$v('kn-group').trim();if(!group)return toast('Park adını yazın');
+   S.parks.push({id:'k'+uid(),group,etap:$v('kn-etap').trim(),report:$v('kn-report').trim()});render();toast('Park eklendi');break}
+  case 'parkDel':S.parks=S.parks.filter(k=>k.id!==el.dataset.id);render();break;
+  case 'ayAdd':{
+   const g=$v('ay-v')||'1',name=$v('ay-name').trim(),park=$v('ay-park');
+   if(!name)return toast('Ad soyad girin');if(!park)return toast('Park seçin');
+   const np={id:'p'+uid(),name,rank:$v('ay-rank'),group:g,park,extra:[],anchor:''};
+   if(g==='S'){np.sabitTip=$v('ay-tip')||'haftalik';np.offDays=[6,0];if(np.sabitTip==='iki')np.anchor=$v('ay-anc')||u.date}
+   S.persons.push(np);u.open=u.open||{};u.open['p-'+park]=true;u.ayv=g;render();toast('Personel eklendi');break}
+  case 'ayRemove':{
+   if(!el.dataset.sure){el.dataset.sure='1';el.textContent='Emin misiniz?';break}
+   removePerson(el.dataset.pid);render();break}
+  case 'importPeople':{
+   const lines=$v('imp').split('\n').map(x=>x.trim()).filter(Boolean);let ok=0,err=[];
+   const rk={ekip:'EKIP','ekip şefi':'EKIP',ögs:'OGS',ogs:'OGS',ögg:'OGG',ogg:'OGG'};
+   lines.forEach((ln,i)=>{
+    const [name,park,kd,gr,du]=ln.split(/[;\t]/).map(x=>(x||'').trim());
+    const R=rk[(kd||'ögg').toLocaleLowerCase('tr')],x=(gr||'').toLowerCase().replace(/\s/g,'');
+    const G=/^[1-4]$/.test(x)?x:/^s/.test(x)?'S':'';
+    const k=S.parks.find(k=>parkName(k.id).toLocaleLowerCase('tr')===(park||'').toLocaleLowerCase('tr'))||S.parks.find(k=>k.group.toLocaleLowerCase('tr')===(park||'').toLocaleLowerCase('tr')&&!k.etap);
+    if(!name)return err.push(`Satır ${i+1}: ad eksik`);
+    if(!R)return err.push(`Satır ${i+1}: kıdem anlaşılmadı (${kd})`);
+    if(!G)return err.push(`Satır ${i+1}: grup anlaşılmadı (${gr})`);
+    if(!k)return err.push(`Satır ${i+1}: park bulunamadı (${park})`);
+    const np={id:'p'+uid(),name,rank:R,group:G,park:k.id,extra:[],anchor:''};
+    if(G==='S'){const iki=/2/.test(x)||/2/.test(du||'');np.sabitTip=iki?'iki':'haftalik';np.offDays=[6,0];if(iki)np.anchor=u.date}
+    S.persons.push(np);ok++;
+   });
+   u.msg=`${ok} kişi eklendi.`+(err.length?'\n'+err.join('\n'):'');render();break}
+  case 'backupShow':$e('bk').value=JSON.stringify((({ui,...r})=>r)(S));break;
+  case 'backupDl':{const {ui,...r}=S;await saveFile('dikmen-vardiya-yedek.json',JSON.stringify(r),'application/json');break}
+  case 'backupLoad':{try{const o=JSON.parse($v('bk'));if(!o.persons||!o.parks||!o.records||!o.settings)throw 0;S=Object.assign(migrate(o),{ui:S.ui});render();toast('Yedek yüklendi')}catch(e){toast('Yedek metni geçersiz')}break}
+  case 'resetDemo':{if(!el.dataset.sure){el.dataset.sure='1';el.textContent='Emin misiniz? Tekrar tıklayın';break}const ui=S.ui;S=Object.assign(seed(),{ui});render();break}
+ }
+});
+document.addEventListener('change',ev=>{
+ const t=ev.target,id=t.id,u=S.ui,d=t.dataset||{};
+ if(id==='datePick'){if(t.value){u.date=t.value;u.sel=null;render()}}
+ else if(id==='ay-v'){u.ayv=t.value;const b=$e('ay-sab');if(b)b.hidden=t.value!=='S'}
+ else if(id==='ay-fp'){u.apf=t.value;render()}
+ else if(d.set){applySettings();render()}
+ else if(d.pf){const p=byId(S.persons,d.pid);if(!p)return;const f=d.pf,v=t.value;
+  if(f==='name'){if(v.trim())p.name=v.trim()}
+  else if(f==='off0'||f==='off1'){const o=(p.offDays||[6,0]).slice();o[f==='off0'?0:1]=+v;if(o[0]===o[1]){toast('İki farklı gün seçin');return render()}p.offDays=o}
+  else if(f==='group'){p.group=v;if(v==='S'){p.sabitTip=p.sabitTip||'haftalik';p.offDays=p.offDays||[6,0]}}
+  else if(f==='sabitTip'){p.sabitTip=v;if(v==='iki'&&!p.anchor)p.anchor=S.ui.date;if(v==='haftalik'&&!p.offDays)p.offDays=[6,0]}
+  else p[f]=v;
+  render()}
+ else if(d.kf){const k=byId(S.parks,d.kid);if(!k)return;if(d.kf==='group'&&!t.value.trim())return render();k[d.kf]=t.value.trim();render()}
+});
+document.addEventListener('toggle',ev=>{const d=ev.target;if(d.tagName==='DETAILS'&&d.dataset.key){S.ui.open=S.ui.open||{};S.ui.open[d.dataset.key]=d.open}},true);
+document.addEventListener('input',ev=>{if(ev.target.id==='gsearch')$e('gres').innerHTML=searchResultsHTML(ev.target.value)});
+render();
+</script>
+
+</body>
+</html>
