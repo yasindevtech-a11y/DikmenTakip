@@ -1,0 +1,6 @@
+{
+  "appId": "tr.dikmen.vardiya",
+  "appName": "Dikmen Vardiya",
+  "webDir": "www",
+  "android": { "allowMixedContent": false }
+}
