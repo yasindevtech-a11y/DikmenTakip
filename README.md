@@ -1,7 +1,8 @@
 # Dikmen Vardiya
 
-1. GitHub'da yeni repo aç, bu klasörün içindekileri yükle (www, .github, package.json, capacitor.config.json, .gitignore).
-2. Repo > Actions > "APK olustur" > Run workflow (ya da dosyaları yükleyince kendiliğinden çalışır).
-3. İş bitince (yaklaşık 5-8 dk) içindeki **Dikmen-Vardiya-APK** dosyasını indir, zip'i aç, app-debug.apk'yı telefona kur.
+GitHub'a yükle. Actions sekmesinde iki iş çalışır:
+- **APK olustur** → Dikmen-Vardiya-APK (telefon)
+- **PC EXE olustur** → Dikmen-Vardiya-PC-EXE (bilgisayar, Dikmen-Vardiya.exe)
 
-Veriler telefonda uygulamanın içinde saklanır. Ayarlar > Yedek bölümünden yedek alabilirsin.
+Telefon ile PC'yi bağlamak: Ayarlar > Yedek > "Yedeği indir" ile dosyayı al, diğer cihazda "Dosyadan birleştir".
+Telefon her yeni günde bir önceki günün raporlarını ve yedeği Belgeler/DikmenVardiya/<tarih> klasörüne kendi kaydeder.
