@@ -1,7 +1,7 @@
 const { app, BrowserWindow, Menu } = require('electron');
 const path = require('path');
 function createWindow() {
-  const win = new BrowserWindow({ width: 1200, height: 850, autoHideMenuBar: true, title: 'Dikmen Vardiya' });
+  const win = new BrowserWindow({ width: 1200, height: 850, autoHideMenuBar: true, webPreferences: { nodeIntegration: true, contextIsolation: false }, title: 'Dikmen Vardiya' });
   Menu.setApplicationMenu(null);
   win.loadFile(path.join(__dirname, 'www', 'index.html'));
 }
