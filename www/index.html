@@ -255,7 +255,7 @@ if(!GROUPS[S.ui.shift]||S.ui.shift==='S')S.ui.shift='1';if(S.ui.gf&&!GROUPS[S.ui
 if(!['yoklama','rapor','ayarlar'].includes(S.ui.tab))S.ui.tab='yoklama';
 S.ui.sel=null;S.ui.draft=null;S.ui.pedit=null;S.ui.kedit=null;
 function load(){try{const j=localStorage.getItem(KEY);if(j){const o=JSON.parse(j);if(o&&o.persons&&o.parks)return migrate(o)}}catch(e){}return seed()}
-function save(){try{const {ui,...rest}=S;localStorage.setItem(KEY,JSON.stringify(Object.assign(rest,{ui:{date:ui.date,shift:ui.shift,dn:ui.dn,gf:ui.gf,edit:ui.edit,tab:ui.tab,session:ui.session}})))}catch(e){}}
+function save(){try{autoArchive()}catch(e){}try{const {ui,...rest}=S;localStorage.setItem(KEY,JSON.stringify(Object.assign(rest,{ui:{date:ui.date,shift:ui.shift,dn:ui.dn,gf:ui.gf,edit:ui.edit,tab:ui.tab,session:ui.session}})))}catch(e){}}
 
 /* ---------- iş mantığı ---------- */
 const parkName=id=>{const k=byId(S.parks,id);return k?k.group+(k.etap?' · '+k.etap:''):'—'};
@@ -386,7 +386,14 @@ function buildXlsx(rep){
 }
 const toB64=data=>{const b=typeof data==='string'?new TextEncoder().encode(data):(data instanceof Uint8Array?data:new Uint8Array(data));let bin='';for(let i=0;i<b.length;i+=8192)bin+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return btoa(bin)};
 const isNative=()=>{const C=window.Capacitor;return !!(C&&C.isNativePlatform&&C.isNativePlatform()&&C.Plugins&&C.Plugins.Filesystem)};
+const isDesk=()=>{try{return !isNative()&&!!(window.require&&window.require('fs'))}catch(e){return false}};
+const canArchive=()=>isNative()||isDesk();
 async function folderWrite(rel,data){
+ if(isDesk()){
+  try{const fs=window.require('fs'),path=window.require('path'),os=window.require('os');
+   const base=path.join(os.homedir(),'Documents','DikmenVardiya'),f=path.join(base,rel);
+   fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,typeof data==='string'?data:Buffer.from(data));return 'Belgeler\\DikmenVardiya'}catch(e){return null}
+ }
  const F=window.Capacitor.Plugins.Filesystem,b=toB64(data);
  try{await F.requestPermissions()}catch(e){}
  for(const dir of ['DOCUMENTS','EXTERNAL']){
@@ -396,16 +403,22 @@ async function folderWrite(rel,data){
 }
 const XMIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 async function archiveDay(date){
- const u=S.ui,keep={s:u.shift,d:u.dn};let n=0,where=null;
+ const u=S.ui,keep={s:u.shift,d:u.dn},jobs=[];
  try{
   for(const dn of ['gunduz','gece'])for(const g of ['1','2','3','4']){
    u.dn=dn;u.shift=g;if(!planned(date,g).length)continue;
-   const w=await folderWrite(`${date}/${FILE[g]}_${dn==='gece'?'GECE':'GUNDUZ'}.xlsx`,buildXlsx(buildReport(date,g)));
-   if(w){n++;where=w}
+   jobs.push([`${date}/${FILE[g]}_${dn==='gece'?'GECE':'GUNDUZ'}.xlsx`,buildXlsx(buildReport(date,g))]);
   }
  }finally{u.shift=keep.s;u.dn=keep.d}
- const {ui,...r}=S;const w=await folderWrite(`${date}/yedek.json`,JSON.stringify(r));if(w)where=w;
+ const {ui,...r}=S;jobs.push([`${date}/yedek.json`,JSON.stringify(r)]);
+ let n=0,where=null;
+ for(const [f,d] of jobs){const w=await folderWrite(f,d);if(w){where=w;if(f.endsWith('.xlsx'))n++}}
  return where?{n,where}:null;
+}
+let autoT=null;
+function autoArchive(){
+ if(!canArchive())return;clearTimeout(autoT);
+ autoT=setTimeout(()=>{const t=todayStr();archiveDay(t).catch(()=>{});if(S.ui.date!==t)archiveDay(S.ui.date).catch(()=>{})},4000);
 }
 async function saveFile(filename,data,mime){
  try{
@@ -489,7 +502,7 @@ function drawerHTML(){
 }
 
 function raporHTML(){
- return `<div class="row" style="margin-bottom:12px"><button class="btn pri" data-act="exportXlsx">Excel olarak indir</button>${isNative()?'<button class="btn" data-act="archiveNow">Günü telefona kaydet</button>':''}</div><div class="rep">${reportHTML(buildReport(S.ui.date,S.ui.shift))}</div>`;
+ return `<div class="row" style="margin-bottom:12px"><button class="btn pri" data-act="exportXlsx">Excel olarak indir</button>${canArchive()?'<button class="btn" data-act="archiveNow">Şimdi kaydet</button>':''}</div><div class="rep">${reportHTML(buildReport(S.ui.date,S.ui.shift))}</div>`;
 }
 
 function searchResultsHTML(q){
@@ -651,8 +664,8 @@ document.addEventListener('input',ev=>{if(ev.target.id==='gsearch')$e('gres').in
  const t=todayStr();
  S.ui.date=t;S.ui.sel=null;
  const prev=S.lastDay;S.lastDay=t;save();
- if(isNative()&&prev&&prev<t)archiveDay(prev).then(r=>{if(r)toast(`${prev} günü kaydedildi: ${r.where}`)}).catch(()=>{});
- document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){const n=todayStr();if(S.lastDay!==n){const p=S.lastDay;S.lastDay=n;S.ui.date=n;S.ui.sel=null;render();if(isNative())archiveDay(p).catch(()=>{})}}});
+ if(canArchive()&&prev&&prev<t)archiveDay(prev).then(r=>{if(r)toast(`${prev} günü kaydedildi: ${r.where}`)}).catch(()=>{});
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){const n=todayStr();if(S.lastDay!==n){const p=S.lastDay;S.lastDay=n;S.ui.date=n;S.ui.sel=null;render();if(canArchive())archiveDay(p).catch(()=>{})}}});
 })();
 render();
 </script>
