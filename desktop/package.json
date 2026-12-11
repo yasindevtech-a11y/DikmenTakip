@@ -1,0 +1,18 @@
+{
+  "name": "dikmen-vardiya-pc",
+  "version": "1.0.0",
+  "description": "Dikmen Vardiya",
+  "main": "main.js",
+  "author": "Dikmen",
+  "devDependencies": {
+    "electron": "^31.7.7",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "tr.dikmen.vardiya.pc",
+    "productName": "Dikmen Vardiya",
+    "files": ["main.js", "www/**/*"],
+    "win": { "target": "portable" },
+    "portable": { "artifactName": "Dikmen-Vardiya.exe" }
+  }
+}
