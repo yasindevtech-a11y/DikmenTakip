@@ -384,13 +384,34 @@ function buildXlsx(rep){
   {name:'xl/styles.xml',data:styles},{name:'xl/worksheets/sheet1.xml',data:sheet}];
  return zipStore(files);
 }
+const toB64=data=>{const b=typeof data==='string'?new TextEncoder().encode(data):(data instanceof Uint8Array?data:new Uint8Array(data));let bin='';for(let i=0;i<b.length;i+=8192)bin+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return btoa(bin)};
+const isNative=()=>{const C=window.Capacitor;return !!(C&&C.isNativePlatform&&C.isNativePlatform()&&C.Plugins&&C.Plugins.Filesystem)};
+async function folderWrite(rel,data){
+ const F=window.Capacitor.Plugins.Filesystem,b=toB64(data);
+ try{await F.requestPermissions()}catch(e){}
+ for(const dir of ['DOCUMENTS','EXTERNAL']){
+  try{await F.writeFile({path:'DikmenVardiya/'+rel,data:b,directory:dir,recursive:true});return dir==='DOCUMENTS'?'Belgeler/DikmenVardiya':'Android/data/tr.dikmen.vardiya/files/DikmenVardiya'}catch(e){}
+ }
+ return null;
+}
+const XMIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+async function archiveDay(date){
+ const u=S.ui,keep={s:u.shift,d:u.dn};let n=0,where=null;
+ try{
+  for(const dn of ['gunduz','gece'])for(const g of ['1','2','3','4']){
+   u.dn=dn;u.shift=g;if(!planned(date,g).length)continue;
+   const w=await folderWrite(`${date}/${FILE[g]}_${dn==='gece'?'GECE':'GUNDUZ'}.xlsx`,buildXlsx(buildReport(date,g)));
+   if(w){n++;where=w}
+  }
+ }finally{u.shift=keep.s;u.dn=keep.d}
+ const {ui,...r}=S;const w=await folderWrite(`${date}/yedek.json`,JSON.stringify(r));if(w)where=w;
+ return where?{n,where}:null;
+}
 async function saveFile(filename,data,mime){
  try{
-  const C=window.Capacitor,P=C&&C.Plugins;
-  if(C&&C.isNativePlatform&&C.isNativePlatform()&&P&&P.Filesystem){
-   const bytes=typeof data==='string'?new TextEncoder().encode(data):new Uint8Array(data.buffer?data.buffer:data);
-   let bin='';for(let i=0;i<bytes.length;i+=8192)bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+8192));
-   const r=await P.Filesystem.writeFile({path:filename,data:btoa(bin),directory:'CACHE'});
+  if(isNative()){
+   const P=window.Capacitor.Plugins;
+   const r=await P.Filesystem.writeFile({path:filename,data:toB64(data),directory:'CACHE'});
    if(P.Share)await P.Share.share({title:filename,url:r.uri,dialogTitle:'Kaydet / Gönder'});
    return true;
   }
@@ -400,7 +421,7 @@ async function saveFile(filename,data,mime){
   if(dl){await dl.save({filename,data:new Blob([data],{type:mime})});return true}
  }catch(e){if(e&&e.code==='declined')return false}
  try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:mime}));a.download=filename;document.body.appendChild(a);a.click();a.remove();return true}catch(e){}
- toast('Bu görünümde dosya indirme kapalı. Dosyayı kendi bilgisayarınızda açın.');return false;
+ toast('Bu görünümde dosya indirme kapalı.');return false;
 }
 
 /* ---------- görünümler ---------- */
@@ -468,7 +489,7 @@ function drawerHTML(){
 }
 
 function raporHTML(){
- return `<div class="row" style="margin-bottom:12px"><button class="btn pri" data-act="exportXlsx">Excel olarak indir</button></div><div class="rep">${reportHTML(buildReport(S.ui.date,S.ui.shift))}</div>`;
+ return `<div class="row" style="margin-bottom:12px"><button class="btn pri" data-act="exportXlsx">Excel olarak indir</button>${isNative()?'<button class="btn" data-act="archiveNow">Günü telefona kaydet</button>':''}</div><div class="rep">${reportHTML(buildReport(S.ui.date,S.ui.shift))}</div>`;
 }
 
 function searchResultsHTML(q){
@@ -515,7 +536,7 @@ function ayarlarHTML(){
  <details class="panel" data-key="toplu"${isOpen('toplu')}><summary>Toplu ekle</summary><p class="note">Her satıra: <code>Ad Soyad; Park; Kıdem; Grup</code> (Kıdem: ekip, ögs, ögg. Grup: 1, 2, 3, 4, sabit1, sabit2)</p>
   <textarea id="imp" rows="4"></textarea><div class="row" style="margin-top:8px"><button class="btn" data-act="importPeople">Listeyi ekle</button></div>${u.msg?`<p class="note" style="white-space:pre-line">${esc(u.msg)}</p>`:''}</details>
 
- <details class="panel" data-key="yedek"${isOpen('yedek')}><summary>Yedek</summary><div class="row" style="margin:10px 0"><button class="btn" data-act="backupDl">Yedeği indir</button><button class="btn" data-act="backupShow">Metni göster</button><button class="btn" data-act="backupLoad">Metinden yükle</button><button class="btn dng" data-act="resetDemo">Örnek veriye sıfırla</button></div>
+ <details class="panel" data-key="yedek"${isOpen('yedek')}><summary>Yedek</summary><div class="row" style="margin:10px 0"><button class="btn" data-act="backupDl">Yedeği indir</button><label class="btn" style="cursor:pointer">Dosyadan birleştir<input type="file" id="bkfile" accept=".json,application/json" hidden></label><button class="btn" data-act="backupShow">Metni göster</button><button class="btn" data-act="backupLoad">Metinden yükle</button><button class="btn dng" data-act="resetDemo">Örnek veriye sıfırla</button></div>
  <textarea id="bk" rows="4" placeholder="Yedek metni"></textarea></details>`;
 }
 
@@ -566,6 +587,7 @@ document.addEventListener('click',async ev=>{
    S.records.push({id:'r'+uid(),pid:p.id,from:u.date,to:T.range&&d.to?d.to:u.date,type:d.type,t1:d.t1,t2:d.t2,park2:d.park2,note:d.note,by:'',at:Date.now()});
    u.draft=newDraft();render();toast('Kaydedildi');break}
   case 'delRec':S.records=S.records.filter(r=>r.id!==el.dataset.id);render();break;
+  case 'archiveNow':{toast('Kaydediliyor…');const r=await archiveDay(u.date);toast(r?`${r.n} rapor + yedek kaydedildi: ${r.where}/${u.date}`:'Kaydedilemedi');break}
   case 'exportXlsx':{
    const ok=await saveFile(`DIKMEN_BOLGESI_VARDIYA_RAPORU_${u.date}_${FILE[u.shift]}${isSabit(u.shift)?'':'_'+(u.dn==='gece'?'GECE':'GUNDUZ')}.xlsx`,buildXlsx(buildReport(u.date,u.shift)),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
    if(ok)toast('Excel dosyası hazır');break}
@@ -610,6 +632,9 @@ document.addEventListener('change',ev=>{
  if(id==='datePick'){if(t.value){u.date=t.value;u.sel=null;render()}}
  else if(id==='ay-v'){u.ayv=t.value;const b=$e('ay-sab');if(b)b.hidden=t.value!=='S'}
  else if(id==='ay-fp'){u.apf=t.value;render()}
+ else if(id==='bkfile'){const f=t.files&&t.files[0];if(!f)return;f.text().then(tx=>{try{const o=migrate(JSON.parse(tx));if(!o.persons||!o.parks||!o.records)throw 0;
+  const add=(a,b)=>{const ids=new Set(a.map(x=>x.id));let n=0;b.forEach(x=>{if(!ids.has(x.id)){a.push(x);n++}});return n};
+  const a=add(S.persons,o.persons),b=add(S.parks,o.parks),c=add(S.records,o.records);render();toast(`Birleştirildi: ${a} personel, ${b} park, ${c} kayıt eklendi`)}catch(e){toast('Yedek dosyası geçersiz')}});t.value=''}
  else if(d.set){applySettings();render()}
  else if(d.pf){const p=byId(S.persons,d.pid);if(!p)return;const f=d.pf,v=t.value;
   if(f==='name'){if(v.trim())p.name=v.trim()}
@@ -622,6 +647,13 @@ document.addEventListener('change',ev=>{
 });
 document.addEventListener('toggle',ev=>{const d=ev.target;if(d.tagName==='DETAILS'&&d.dataset.key){S.ui.open=S.ui.open||{};S.ui.open[d.dataset.key]=d.open}},true);
 document.addEventListener('input',ev=>{if(ev.target.id==='gsearch')$e('gres').innerHTML=searchResultsHTML(ev.target.value)});
+(function(){
+ const t=todayStr();
+ S.ui.date=t;S.ui.sel=null;
+ const prev=S.lastDay;S.lastDay=t;save();
+ if(isNative()&&prev&&prev<t)archiveDay(prev).then(r=>{if(r)toast(`${prev} günü kaydedildi: ${r.where}`)}).catch(()=>{});
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){const n=todayStr();if(S.lastDay!==n){const p=S.lastDay;S.lastDay=n;S.ui.date=n;S.ui.sel=null;render();if(isNative())archiveDay(p).catch(()=>{})}}});
+})();
 render();
 </script>
 
